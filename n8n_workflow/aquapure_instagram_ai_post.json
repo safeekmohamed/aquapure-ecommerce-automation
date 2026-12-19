@@ -1,0 +1,326 @@
+{
+  "name": "AquaPure — AI Daily Instagram Auto-Post",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000001",
+      "name": "Schedule Trigger (Daily 10:00 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "products_schedule",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "a1000001-0002-4000-8000-000000000002",
+      "name": "Google Sheets — Read Unposted Product",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"parts\": [\n        {\n          \"text\": \"Write an engaging, punchy Instagram caption for AquaPure featuring the product '{{ $json.product_name }}' (Category: {{ $json.category }}, Price: ₹{{ $json.retail_price }}, Key Feature: {{ $json.key_feature }}, Target TDS: {{ $json.target_tds }}). Include a crisp hook, 2 short benefit lines with clean emojis, a strong call-to-action to shop at AquaPure, and 10 relevant hashtags (including #AquaPure #CleanWater #ROPurifier #SmartLiving). Return ONLY the caption text.\"\n        }\n      ]\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a1000001-0003-4000-8000-000000000003",
+      "name": "Google Gemini AI — Generate Caption",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const sheetRow = $('Google Sheets — Read Unposted Product').first().json;\nconst geminiRes = $input.first().json;\nconst caption = geminiRes?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||\n  `Pure, mineral-rich hydration starts with ${sheetRow.product_name}. 💧\\n\\n${sheetRow.key_feature} — now at ₹${sheetRow.retail_price}.\\n\\nOrder today from AquaPure!\\n\\n#AquaPure #PureWater #ROPurifier #HealthyHome #WaterPurifier #SmartLiving #India #CopperRO #CleanDrinkingWater #HomeCare`;\n\nreturn [\n  {\n    json: {\n      row_id: sheetRow.row_id,\n      product_name: sheetRow.product_name,\n      category: sheetRow.category,\n      retail_price: sheetRow.retail_price,\n      caption,\n    },\n  },\n];"
+      },
+      "id": "a1000001-0004-4000-8000-000000000004",
+      "name": "Code — Extract Caption",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://image.pollinations.ai/prompt/{{ encodeURIComponent($json.product_name) }}%20studio%20poster?width=1080&height=1080&nologo=true",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "a1000001-0005-4000-8000-000000000005",
+      "name": "HTTP Request — Pollinations AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudinary.com/v1_1/ehljk2aw/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "upload_preset",
+              "value": "zxx9qf1r"
+            },
+            {
+              "name": "folder",
+              "value": "aquapure_instagram"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0006-4000-8000-000000000006",
+      "name": "HTTP Request — Cloudinary Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.IG_USER_ID }}/media",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"image_url\": \"{{ $json.secure_url }}\",\n  \"caption\": {{ JSON.stringify($('Code — Extract Caption').first().json.caption) }},\n  \"access_token\": \"{{ $env.IG_ACCESS_TOKEN }}\"\n}",
+        "options": {}
+      },
+      "id": "a1000001-0007-4000-8000-000000000007",
+      "name": "Instagram Graph API — Create Media Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.IG_USER_ID }}/media_publish",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"creation_id\": \"{{ $json.id }}\",\n  \"access_token\": \"{{ $env.IG_ACCESS_TOKEN }}\"\n}",
+        "options": {}
+      },
+      "id": "a1000001-0008-4000-8000-000000000008",
+      "name": "Instagram Graph API — Publish Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "products_schedule",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_id"
+          ],
+          "value": {
+            "row_id": "={{ $('Google Sheets — Read Unposted Product').first().json.row_id }}",
+            "status": "posted",
+            "posted_at": "={{ $now.toISO() }}",
+            "instagram_post_id": "={{ $json.id }}",
+            "image_url": "={{ $('HTTP Request — Cloudinary Upload').first().json.secure_url }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000001-0009-4000-8000-000000000009",
+      "name": "Google Sheets — Mark Posted",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2180,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Daily 10:00 AM)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets — Read Unposted Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets — Read Unposted Product": {
+      "main": [
+        [
+          {
+            "node": "Google Gemini AI — Generate Caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini AI — Generate Caption": {
+      "main": [
+        [
+          {
+            "node": "Code — Extract Caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Extract Caption": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request — Pollinations AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request — Pollinations AI": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request — Cloudinary Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request — Cloudinary Upload": {
+      "main": [
+        [
+          {
+            "node": "Instagram Graph API — Create Media Container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram Graph API — Create Media Container": {
+      "main": [
+        [
+          {
+            "node": "Instagram Graph API — Publish Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram Graph API — Publish Post": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets — Mark Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "aquapure-instagram-ai-autopost"
+  }
+}
